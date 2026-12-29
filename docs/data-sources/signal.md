@@ -37,7 +37,7 @@ output "failure_detector_id" {
 - `filters` (Attributes List) Conditions a trace must match to be evaluated. (see [below for nested schema](#nestedatt--filters))
 - `llm_profile_id` (String) Self-hosted only. LLM profile UUID.
 - `llm_profile_name` (String) LLM profile name.
-- `mode` (String) Processing mode.
+- `mode` (String, Deprecated) Processing mode; null unless an older self-hosted server returns it.
 - `model` (String) Self-hosted only. Model name.
 - `project_id` (String) UUID of the project that owns the Signal.
 - `prompt` (String) Evaluation instructions.

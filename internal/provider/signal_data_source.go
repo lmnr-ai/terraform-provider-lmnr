@@ -37,7 +37,7 @@ func (d *SignalDataSource) Schema(_ context.Context, _ datasource.SchemaRequest,
 			"structured_output": schema.StringAttribute{Computed: true, CustomType: jsontypes.NormalizedType{}, MarkdownDescription: "JSON Schema of the Signal result."},
 			"sample_rate":       schema.Int64Attribute{Computed: true, MarkdownDescription: "Percentage of matching traces evaluated; null when every trace is evaluated."},
 			"disabled":          schema.BoolAttribute{Computed: true, MarkdownDescription: "Whether the Signal is paused."},
-			"mode":              schema.StringAttribute{Computed: true, MarkdownDescription: "Processing mode."},
+			"mode":              schema.StringAttribute{Computed: true, MarkdownDescription: "Processing mode; null unless an older self-hosted server returns it.", DeprecationMessage: "Laminar no longer has a processing mode."},
 			"trigger": schema.SingleNestedAttribute{
 				Computed: true, MarkdownDescription: "When the Signal is evaluated.",
 				Attributes: map[string]schema.Attribute{
@@ -116,6 +116,9 @@ func (d *SignalDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 		}
 	}
 
-	state := signalToModel(ctx, signal, &resp.Diagnostics)
+	state := signalToModel(ctx, signal, signalModel{}, &resp.Diagnostics)
+	if signal.Mode == "" {
+		state.Mode = types.StringNull()
+	}
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }

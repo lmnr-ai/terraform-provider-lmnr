@@ -75,7 +75,7 @@ resource "lmnr_signal" "self_hosted" {
 - `disabled` (Boolean) Whether the Signal is paused. Defaults to `false`.
 - `filters` (Attributes List) Conditions a trace must match to be evaluated; all must hold. Defaults to `total_token_count gt 1000`. Set `filters = []` to evaluate every trace. (see [below for nested schema](#nestedatt--filters))
 - `llm_profile_id` (String) Self-hosted only. UUID of the workspace LLM profile that evaluates the Signal. Required together with `model` on self-hosted deployments; Laminar Cloud rejects it.
-- `mode` (String) Processing mode: `realtime` or `batch`. Defaults to `realtime`.
+- `mode` (String, Deprecated) Processing mode: `realtime` or `batch`. Only older self-hosted servers use it; others ignore it.
 - `model` (String) Self-hosted only. Model from `llm_profile_id` that evaluates the Signal.
 - `sample_rate` (Number) Percentage of matching traces to evaluate (1-95). Omit to evaluate every matching trace.
 - `trigger` (Attributes) When the Signal is evaluated. Defaults to `{ type = "rootSpanFinished" }`. (see [below for nested schema](#nestedatt--trigger))

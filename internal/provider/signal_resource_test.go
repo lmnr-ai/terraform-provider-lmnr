@@ -6,8 +6,11 @@ import (
 	"regexp"
 	"testing"
 
+	"github.com/hashicorp/terraform-plugin-framework-jsontypes/jsontypes"
+	"github.com/hashicorp/terraform-plugin-framework/types"
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
+	"github.com/lmnr-ai/terraform-provider-lmnr/internal/client"
 )
 
 const signalSchema = `
@@ -102,6 +105,8 @@ resource "lmnr_signal" "test" {
 				ResourceName:      address,
 				ImportState:       true,
 				ImportStateVerify: true,
+				// The API doesn't return it, so an import can't know the configured one.
+				ImportStateVerifyIgnore: []string{"mode"},
 			},
 			{
 				// Removing trigger and filters restores the defaults; an empty list clears filters.
@@ -119,6 +124,114 @@ resource "lmnr_signal" "test" {
 			},
 		},
 	})
+}
+
+func TestAccSignalResourceModeOnOlderServer(t *testing.T) {
+	api, baseURL := newFakeAPI(t)
+	api.returnsMode = true
+	config := func(mode string) string {
+		return providerConfig(baseURL) + fmt.Sprintf(`
+resource "lmnr_signal" "test" {
+  name   = "Failure detector"
+  prompt = "Identify failures"
+  mode   = %q
+`, mode) + signalSchema + `}
+data "lmnr_signal" "test" {
+  name = lmnr_signal.test.name
+}`
+	}
+
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{
+				Config: config("batch"),
+				Check: resource.ComposeAggregateTestCheckFunc(
+					resource.TestCheckResourceAttr("lmnr_signal.test", "mode", "batch"),
+					resource.TestCheckResourceAttr("data.lmnr_signal.test", "mode", "batch"),
+				),
+			},
+			{ResourceName: "lmnr_signal.test", ImportState: true, ImportStateVerify: true},
+			{
+				Config: config("realtime"),
+				Check:  resource.TestCheckResourceAttr("lmnr_signal.test", "mode", "realtime"),
+			},
+		},
+	})
+}
+
+func TestAccSignalResourceKeepsConfiguredSchema(t *testing.T) {
+	_, baseURL := newFakeAPI(t)
+	config := func(description string) string {
+		return providerConfig(baseURL) + fmt.Sprintf(`
+resource "lmnr_signal" "test" {
+  name   = "Failure detector"
+  prompt = "Identify failures"
+  structured_output = jsonencode({
+    type                 = "object"
+    properties           = { failed = { type = "boolean", description = %q } }
+    required             = ["failed"]
+    additionalProperties = false
+  })
+}`, description)
+	}
+
+	// Each step also fails if a plan after its apply is not empty.
+	resource.Test(t, resource.TestCase{
+		PreCheck:                 func() { testAccPreCheck(t) },
+		ProtoV6ProviderFactories: testAccProtoV6ProviderFactories,
+		Steps: []resource.TestStep{
+			{Config: config("")},
+			{
+				Config: config("Whether it failed"),
+				Check:  resource.TestMatchResourceAttr("lmnr_signal.test", "structured_output", regexp.MustCompile("Whether it failed")),
+			},
+		},
+	})
+}
+
+func TestSignalStructuredOutput(t *testing.T) {
+	const configured = `{"type":"object","properties":{"a":{"type":"string","description":""}},"required":["a"],"additionalProperties":false}`
+	cases := map[string]struct{ server, want string }{
+		"same meaning keeps the configured text": {
+			server: `{"type":"object","properties":{"a":{"type":"string"}},"required":["a"]}`,
+			want:   configured,
+		},
+		"a change made elsewhere shows as drift": {
+			server: `{"properties":{"a":{"type":"number"}},"required":["a"],"type":"object"}`,
+			want:   `{"properties":{"a":{"type":"number"}},"required":["a"],"type":"object"}`,
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := signalStructuredOutput(&client.Signal{StructuredOutput: []byte(tc.server)}, jsontypes.NewNormalizedValue(configured))
+			if got.ValueString() != tc.want {
+				t.Errorf("signalStructuredOutput() = %s, want %s", got.ValueString(), tc.want)
+			}
+		})
+	}
+}
+
+func TestSignalMode(t *testing.T) {
+	cases := map[string]struct {
+		server string
+		prior  types.String
+		want   string
+	}{
+		"server value wins":                  {server: "batch", prior: types.StringValue("realtime"), want: "batch"},
+		"prior kept when server has none":    {prior: types.StringValue("batch"), want: "batch"},
+		"import has no prior":                {prior: types.StringNull(), want: "realtime"},
+		"empty state from an older provider": {prior: types.StringValue(""), want: "realtime"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			got := signalMode(&client.Signal{Mode: tc.server}, tc.prior)
+			if got.ValueString() != tc.want {
+				t.Errorf("signalMode() = %q, want %q", got.ValueString(), tc.want)
+			}
+		})
+	}
 }
 
 func TestAccSignalResourceSelfHostedRoute(t *testing.T) {

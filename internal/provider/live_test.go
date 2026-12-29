@@ -51,8 +51,10 @@ resource "lmnr_signal" "live" {
   ]
   structured_output = jsonencode({
     type       = "object"
-    properties = { failed = { type = "boolean" } }
+    properties = { failed = { type = "boolean", description = "" } }
     required   = ["failed"]
+
+    additionalProperties = false
   })%[3]s
 }
 
@@ -81,7 +83,7 @@ data "lmnr_signal" "by_name" {
 	steps := []resource.TestStep{
 		{Config: config("Detect failures in this trace."), Check: resource.ComposeAggregateTestCheckFunc(checks...)},
 		{Config: config("Detect failed tool calls in this trace."), Check: resource.TestCheckResourceAttr("lmnr_signal.live", "version", "2")},
-		{ResourceName: "lmnr_signal.live", ImportState: true, ImportStateVerify: true},
+		{ResourceName: "lmnr_signal.live", ImportState: true, ImportStateVerify: true, ImportStateVerifyIgnore: []string{"structured_output"}},
 	}
 	if selfHosted {
 		steps = append(steps, resource.TestStep{
