@@ -18,11 +18,12 @@ type Signal struct {
 	CreatedAt        string          `json:"createdAt"`
 	Trigger          SignalTrigger   `json:"trigger"`
 	Filters          []SignalFilter  `json:"filters"`
-	Mode             string          `json:"mode"`
-	Version          int64           `json:"version"`
-	LlmProfileID     *string         `json:"llmProfileId"`
-	LlmProfileName   *string         `json:"llmProfileName"`
-	Model            *string         `json:"model"`
+	// Mode is empty on servers that no longer have it.
+	Mode           string  `json:"mode"`
+	Version        int64   `json:"version"`
+	LlmProfileID   *string `json:"llmProfileId"`
+	LlmProfileName *string `json:"llmProfileName"`
+	Model          *string `json:"model"`
 }
 
 type SignalTrigger struct {

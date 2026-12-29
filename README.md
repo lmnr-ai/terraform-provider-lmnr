@@ -4,7 +4,7 @@ Manage [Laminar](https://laminar.sh) Signals and LLM profiles with Terraform or 
 
 | Type | Name | Notes |
 |---|---|---|
-| Resource | `lmnr_signal` | Prompt, structured output, trigger, filters, sampling, mode, LLM profile routing (self-hosted) |
+| Resource | `lmnr_signal` | Prompt, structured output, trigger, filters, sampling, LLM profile routing (self-hosted) |
 | Resource | `lmnr_llm_profile` | Workspace-scoped provider credentials and models |
 | Data source | `lmnr_signal`, `lmnr_llm_profile` | Look up by `id` or exact `name` |
 | Data source | `lmnr_project` | The project that owns the API key |

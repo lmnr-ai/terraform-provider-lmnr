@@ -36,6 +36,9 @@ OpenTofu: set `TF_ACC_TERRAFORM_PATH=$(command -v tofu) TF_ACC_PROVIDER_HOST=reg
 - **`provider` is a reserved root attribute name**, and the schema fails to load if you use it. The LLM profile field is `llm_provider`.
 - **Signal DELETE purges ClickHouse data synchronously.** It took about 62s on staging, which is why the client timeout is 5 minutes.
 - **The API doesn't preserve `structuredOutput` key order.** `canonicalJSON` re-marshals it with sorted keys, like `jsonencode`, or import-verify diffs.
+- **Signal values the API doesn't return as configured.** An apply whose result differs from the plan fails, so `signalToModel` takes them from the plan or state:
+  - `mode` is gone from the API. It's still sent, because older self-hosted servers use it.
+  - `structuredOutput` is rebuilt from the stored fields, without `additionalProperties: false` and empty descriptions. `schemaMeaning` mirrors `from_json_schema` in `app-server/src/signals/fields.rs`.
 - **LLM profile secrets:**
   - The API returns only masks, merges secrets on update, and prunes header secrets whose names aren't in `headerNames`.
   - State keeps the configured values, marked sensitive.

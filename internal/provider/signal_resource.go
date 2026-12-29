@@ -38,6 +38,8 @@ var (
 const (
 	triggerRootSpanFinished = "rootSpanFinished"
 	triggerSpanName         = "spanName"
+
+	defaultSignalMode = "realtime"
 )
 
 // Operators and value shapes per filter column, mirroring the app-server's
@@ -162,8 +164,9 @@ func (r *SignalResource) Schema(_ context.Context, _ resource.SchemaRequest, res
 				MarkdownDescription: "Whether the Signal is paused. Defaults to `false`.",
 			},
 			"mode": schema.StringAttribute{
-				Optional: true, Computed: true, Default: stringdefault.StaticString("realtime"),
-				MarkdownDescription: "Processing mode: `realtime` or `batch`. Defaults to `realtime`.",
+				Optional: true, Computed: true, Default: stringdefault.StaticString(defaultSignalMode),
+				MarkdownDescription: "Processing mode: `realtime` or `batch`. Only older self-hosted servers use it; others ignore it.",
+				DeprecationMessage:  "Laminar no longer has a processing mode and ignores this attribute. Remove it from your configuration.",
 				Validators:          []validator.String{stringvalidator.OneOf("batch", "realtime")},
 			},
 			"trigger": schema.SingleNestedAttribute{
@@ -351,7 +354,7 @@ func (r *SignalResource) Create(ctx context.Context, req resource.CreateRequest,
 		resp.Diagnostics.AddError("Unable to create Signal", err.Error())
 		return
 	}
-	state := signalToModel(ctx, signal, &resp.Diagnostics)
+	state := signalToModel(ctx, signal, plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -370,7 +373,7 @@ func (r *SignalResource) Read(ctx context.Context, req resource.ReadRequest, res
 		resp.Diagnostics.AddError("Unable to read Signal", err.Error())
 		return
 	}
-	state = signalToModel(ctx, signal, &resp.Diagnostics)
+	state = signalToModel(ctx, signal, state, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -407,7 +410,7 @@ func (r *SignalResource) Update(ctx context.Context, req resource.UpdateRequest,
 		resp.Diagnostics.AddError("Unable to update Signal", err.Error())
 		return
 	}
-	state := signalToModel(ctx, signal, &resp.Diagnostics)
+	state := signalToModel(ctx, signal, plan, &resp.Diagnostics)
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 }
 
@@ -464,16 +467,65 @@ func (m signalModel) filtersRequest(ctx context.Context, diags *diag.Diagnostics
 	return out
 }
 
-func signalToModel(ctx context.Context, signal *client.Signal, diags *diag.Diagnostics) signalModel {
+// signalMode keeps the prior mode (plan or state) when the server returns none,
+// because Terraform rejects an apply whose result differs from its plan. The
+// prior is null on import, and "" in state refreshed by provider 0.1.0.
+func signalMode(signal *client.Signal, prior types.String) types.String {
+	switch {
+	case signal.Mode != "":
+		return types.StringValue(signal.Mode)
+	case prior.ValueString() != "":
+		return prior
+	default:
+		return types.StringValue(defaultSignalMode)
+	}
+}
+
+// signalStructuredOutput keeps the prior schema when the server's says the same.
+// The server rebuilds the schema from the fields it stores, without the parts
+// that change nothing, and Terraform would see that as a different value.
+func signalStructuredOutput(signal *client.Signal, prior jsontypes.Normalized) jsontypes.Normalized {
+	if known(prior) && schemaMeaning([]byte(prior.ValueString())) == schemaMeaning(signal.StructuredOutput) {
+		return prior
+	}
+	return jsontypes.NewNormalizedValue(canonicalJSON(signal.StructuredOutput))
+}
+
+// schemaMeaning is the schema without what app-server's `from_json_schema` drops:
+// `additionalProperties: false` and empty descriptions.
+func schemaMeaning(raw json.RawMessage) string {
+	var schema map[string]any
+	if err := json.Unmarshal(raw, &schema); err != nil {
+		return string(raw)
+	}
+	if schema["additionalProperties"] == false {
+		delete(schema, "additionalProperties")
+	}
+	properties, _ := schema["properties"].(map[string]any)
+	for _, value := range properties {
+		if property, ok := value.(map[string]any); ok && property["description"] == "" {
+			delete(property, "description")
+		}
+	}
+	meaning, err := json.Marshal(schema)
+	if err != nil {
+		return string(raw)
+	}
+	return string(meaning)
+}
+
+// signalToModel takes what the server doesn't return as configured from prior
+// (plan or state).
+func signalToModel(ctx context.Context, signal *client.Signal, prior signalModel, diags *diag.Diagnostics) signalModel {
 	model := signalModel{
 		ID:               types.StringValue(signal.ID),
 		ProjectID:        types.StringValue(signal.ProjectID),
 		Name:             types.StringValue(signal.Name),
 		Prompt:           types.StringValue(signal.Prompt),
-		StructuredOutput: jsontypes.NewNormalizedValue(canonicalJSON(signal.StructuredOutput)),
+		StructuredOutput: signalStructuredOutput(signal, prior.StructuredOutput),
 		SampleRate:       types.Int64Null(),
 		Disabled:         types.BoolValue(signal.Disabled),
-		Mode:             types.StringValue(signal.Mode),
+		Mode:             signalMode(signal, prior.Mode),
 		LlmProfileID:     stringOrNull(signal.LlmProfileID),
 		Model:            stringOrNull(signal.Model),
 		LlmProfileName:   stringOrNull(signal.LlmProfileName),

@@ -26,6 +26,8 @@ type fakeAPI struct {
 	profiles map[string]map[string]any
 	secrets  map[string]map[string]any
 	requests []fakeRequest
+	// returnsMode makes the API act like a server that still has `mode`.
+	returnsMode bool
 }
 
 type fakeRequest struct {
@@ -150,23 +152,39 @@ func (f *fakeAPI) serveCollection(
 func (f *fakeAPI) createSignal(id string, body map[string]any) map[string]any {
 	signal := map[string]any{
 		"id": id, "projectId": fakeProjectID, "createdAt": "2026-09-07T10:00:00Z", "version": float64(1),
-		"sampleRate": nil, "disabled": false, "mode": "realtime",
+		"sampleRate": nil, "disabled": false,
 		"trigger":      map[string]any{"type": "rootSpanFinished"},
 		"filters":      []any{map[string]any{"column": "total_token_count", "operator": "gt", "value": "1000"}},
 		"llmProfileId": nil, "llmProfileName": nil, "model": nil,
 	}
-	for key, value := range body {
-		signal[key] = value
+	if f.returnsMode {
+		signal["mode"] = "realtime"
 	}
-	f.resolveProfileName(signal)
+	f.applySignal(signal, body)
 	return signal
 }
 
 func (f *fakeAPI) updateSignal(signal, body map[string]any) {
+	f.applySignal(signal, body)
+	signal["version"] = signal["version"].(float64) + 1
+}
+
+func (f *fakeAPI) applySignal(signal, body map[string]any) {
 	for key, value := range body {
+		if key == "mode" && !f.returnsMode {
+			continue
+		}
 		signal[key] = value
 	}
-	signal["version"] = signal["version"].(float64) + 1
+	// The server rebuilds the schema from its fields, which drops these.
+	if schema, ok := signal["structuredOutput"].(map[string]any); ok && !f.returnsMode {
+		delete(schema, "additionalProperties")
+		for _, property := range schema["properties"].(map[string]any) {
+			if property := property.(map[string]any); property["description"] == "" {
+				delete(property, "description")
+			}
+		}
+	}
 	f.resolveProfileName(signal)
 }
 
